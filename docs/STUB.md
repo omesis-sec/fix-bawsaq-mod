@@ -1,6 +1,6 @@
 # The 88-byte x64 routine (`STUB`)
 
-[`src/BawsaqOffline.cs`](../src/BawsaqOffline.cs#L201-L212) contains this byte array. At runtime it is copied
+[`src/BawsaqOffline.cs`](../src/BawsaqOffline.cs#L278-L289) contains this byte array. At runtime it is copied
 to the start of one 4 KB page allocated with `VirtualAlloc`, and its address replaces the
 `STAT_COMMUNITY_GET_HISTORY` entry in the native table of the `appinternet` script only (see
 [SECURITY.md](../SECURITY.md), sections 4 and 5).
@@ -25,7 +25,7 @@ Script natives are called with one argument (`rcx`) pointing to the engine's nat
 
 ## Data table (same page, offset `0x100`)
 
-Written from C# by [`UpdateStubTable`](../src/BawsaqOffline.cs#L934-L949):
+Written from C# by [`UpdateStubTable`](../src/BawsaqOffline.cs#L1014-L1029):
 
 | Offset | Meaning |
 |--------|---------|
