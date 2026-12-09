@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+
+- Added support for GTA V Legacy **1.0.3889.0** alongside **1.0.2372.0** via per-build profiles (globals,
+  `appinternet`/`stock_controller` program headers, native table indexes, and bytecode patches).
+
 ## 1.0.0
 
 - First public release.
