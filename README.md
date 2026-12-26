@@ -29,10 +29,10 @@ assassination missions). This mod makes the exchange work again, offline, like t
 
 ## Requirements
 
-- GTA V **Legacy**, game version **1.0.2372.0** (Steam, Rockstar Games Launcher or Epic). Any other version
+- GTA V **Legacy**, game versions **1.0.2372.0** or **1.0.3889.0** (Steam, Rockstar Games Launcher or Epic). Any other version
   (and GTA V Enhanced) is detected and the mod stays idle.
-- [Script Hook V](http://www.dev-c.com/gtav/scripthookv/) for build 2372.
-- [Script Hook V .NET](https://github.com/scripthookvdotnet/scripthookvdotnet/releases) 3.x (tested with 3.1.0).
+- [Script Hook V](http://www.dev-c.com/gtav/scripthookv/) matching your game build.
+- [Script Hook V .NET](https://github.com/scripthookvdotnet/scripthookvdotnet/releases) 3.x (tested with 3.1.0 and 3.7.0).
 - Microsoft .NET Framework 4.8.
 
 ## Installation

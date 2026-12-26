@@ -1,6 +1,6 @@
-// Fix BAWSAQ Offline 1.0.0 - by omesis-sec (MIT License)
+// Fix BAWSAQ Offline 1.1.0 - by omesis-sec (MIT License)
 // Restores the BAWSAQ stock exchange in GTA V Story Mode without Rockstar's online services.
-// Target: GTA V Legacy 1.0.2372.0 + Script Hook V + ScriptHookVDotNet 3.x.
+// Target: GTA V Legacy 1.0.2372.0 / 1.0.3889.0 + Script Hook V + ScriptHookVDotNet 3.x.
 //
 // How the original BAWSAQ works (game scripts, build 2372):
 //  * Each BAWSAQ company has a base price that the game downloaded from Rockstar's servers as a
@@ -43,39 +43,22 @@ using GTA.UI;
 [assembly: AssemblyProduct("Fix BAWSAQ Offline")]
 [assembly: AssemblyCompany("omesis-sec")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 omesis-sec")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 public class BawsaqOffline : Script
 {
-    const string MOD_VERSION = "1.0.0";
-    const string GAME_VERSION = "1.0.2372.0";
+    const string MOD_VERSION = "1.1.0";
 
     // =====================================================================================
-    // Globals (build 2372)
+    // Shared stock table layout constants
     // =====================================================================================
-    const int STOCKS = 54397;            // stock table [80] x 36
     const int STOCK_SIZE = 36;
     const int N_STOCKS = 80;
     const int N_BAWSAQ = 39;
     const int F_IS_BAWSAQ = 8, F_PRICE = 9, F_HIST_IDX = 13, F_HIST = 14, F_HIGH = 31, F_LOW = 32, F_CHANGE = 33, F_CHANGE_PCT = 34, F_STAT = 35;
     const int RING_LEN = 16;
     const int CHIST_LEN = 5;
-
-    const int G_MAINT = 62083;                // "down for maintenance" flag
-    const int G_COMMUNITY_STATS = 57278;      // [39] x 7, field 0 = joaat("sm_price_xxx")
-    const int G_CASH = 59272;                 // [3] character cash
-    const int SAVED = 112293;                 // saved globals
-    const int STK = SAVED + 20562;            // stock market data in the save
-    const int EV_COUNT = STK + 442;           // stock events
-    const int EV_STOCK = STK + 443;
-    const int EV_TIME = STK + 452;
-    const int EV_FLAGS = STK + 461;
-    const int PF_SHARES0 = STK + 22, PF_VALUE0 = STK + 11;   // portfolios (per character)
-    const int PF_SHARES1 = STK + 55, PF_VALUE1 = STK + 44;
-    const int PF_SHARES2 = STK + 88, PF_VALUE2 = STK + 77;
-    const int MISSION_FLAGS = SAVED + 9083 + 330;
-    const int FLAG_ARR_58 = SAVED + 9083 + 99 + 58;
 
     // Text labels (company names) of the 39 BAWSAQ stocks.
     static readonly Dictionary<int, string> LABELS = new Dictionary<int, string>
@@ -154,17 +137,48 @@ public class BawsaqOffline : Script
     const int WRITE_MS = 250;
 
     // =====================================================================================
-    // appinternet patches (build 2372). NATIVE = 2C pp ii ii, PUSH_CONST_1 = 6F, PUSH_CONST_0 = 6E.
+    // Per-build game data (globals, program headers, native indexes and appinternet patches).
+    // NATIVE = 2C pp ii ii.
+    // Build 2372: PUSH_CONST_0 = 6E, PUSH_CONST_1 = 6F.
+    // Build 3889: PUSH_CONST_0 = 71, PUSH_CONST_1 = 72.
     // =====================================================================================
     class ProgSig { public uint Hash, CodeLen, Natives, Statics; }
-    static readonly ProgSig APPINTERNET = new ProgSig { Hash = 0x6A172273, CodeLen = 0x14AE3B, Natives = 722, Statics = 0x7D6 };
-    static readonly ProgSig STOCKCTRL = new ProgSig { Hash = 0xC9833B07, CodeLen = 0x95A8, Natives = 75, Statics = 0x22 };
-    const int AI_NAT_HISTORY = 115, AI_NAT_SIGNED_ONLINE = 561, AI_NAT_ROS = 45;
-    const int SC_NAT_HISTORY = 47, SC_NAT_SIGNED_ONLINE = 71, SC_NAT_ROS = 65;
+    class Patch { public int Pc; public byte[] Prev, Orig, Next, New; }
+
+    class BuildProfile
+    {
+        public string Version;
+        public int Stocks;                    // stock table [80] x 36
+        public int GMaint;                    // "down for maintenance" flag
+        public int GCommunityStats;           // [39] x 7, field 0 = joaat("sm_price_xxx")
+        public int GCash;                     // [3] character cash
+        public int Saved;                     // saved globals
+        public int StkOff;                    // stock market data offset in saved globals
+        public int MissionFlagsOff;           // mission flags offset in saved globals
+        public int FlagArr58Off;              // flag array offset in saved globals
+
+        public int Stk { get { return Saved + StkOff; } }
+        public int EvCount { get { return Stk + 442; } }
+        public int EvStock { get { return Stk + 443; } }
+        public int EvTime { get { return Stk + 452; } }
+        public int EvFlags { get { return Stk + 461; } }
+        public int PfShares0 { get { return Stk + 22; } }
+        public int PfValue0 { get { return Stk + 11; } }
+        public int PfShares1 { get { return Stk + 55; } }
+        public int PfValue1 { get { return Stk + 44; } }
+        public int PfShares2 { get { return Stk + 88; } }
+        public int PfValue2 { get { return Stk + 77; } }
+        public int MissionFlags { get { return Saved + MissionFlagsOff; } }
+        public int FlagArr58 { get { return Saved + FlagArr58Off; } }
+
+        public ProgSig AppInternet, StockCtrl;
+        public int AiNatHistory, AiNatSignedOnline, AiNatRos;
+        public int ScNatHistory, ScNatSignedOnline, ScNatRos;
+        public Patch[] PatchesMain, PatchesGraph;
+    }
+
     const ulong NATIVE_SCRIPT_REFS = 0x2C83A9DA6BFFC4F9;      // _GET_NUMBER_OF_REFERENCES_OF_SCRIPT_WITH_NAME_HASH
     const ulong NATIVE_GAME_IN_PROGRESS = 0x10FAB35428CCC9D7; // NETWORK_IS_GAME_IN_PROGRESS
-
-    class Patch { public int Pc; public byte[] Prev, Orig, Next, New; }
 
     static byte[] Hex(string s)
     {
@@ -181,20 +195,83 @@ public class BawsaqOffline : Script
         return p;
     }
 
-    // Group A: opens the page and keeps the sync timer from re-enabling "maintenance".
-    static readonly Patch[] PATCHES_MAIN = new Patch[]
+    static readonly BuildProfile[] PROFILES = new BuildProfile[]
     {
-        P(0x13191C, "55 23 01 56 3E 00", "2C 01 02 31", "06 2A 06 56", "6F 00 00 00"),
-        P(0x148E84, "6D 08 20 56 35 00", "2C 01 02 31", "06 56 07 00", "6F 00 00 00"),
-        P(0x148E93, "54 83 F2 2E 00 00", "2C 01 00 2D", "06 56 07 00", "6F 00 00 00"),
-        P(0x148EA9, "86 E7 06 56 10 00", "2C 01 01 6D", "56 09 00 38", "6E 00 00 00"),
+        new BuildProfile
+        {
+            Version = "1.0.2372.0",
+            Stocks = 54397,
+            GMaint = 62083,
+            GCommunityStats = 57278,
+            GCash = 59272,
+            Saved = 112293,
+            StkOff = 20562,
+            MissionFlagsOff = 9083 + 330,
+            FlagArr58Off = 9083 + 99 + 58,
+            AppInternet = new ProgSig { Hash = 0x6A172273, CodeLen = 0x14AE3B, Natives = 722, Statics = 0x7D6 },
+            StockCtrl = new ProgSig { Hash = 0xC9833B07, CodeLen = 0x95A8, Natives = 75, Statics = 0x22 },
+            AiNatHistory = 115, AiNatSignedOnline = 561, AiNatRos = 45,
+            ScNatHistory = 47, ScNatSignedOnline = 71, ScNatRos = 65,
+            // Group A: opens the page and keeps the sync timer from re-enabling "maintenance".
+            PatchesMain = new Patch[]
+            {
+                P(0x13191C, "55 23 01 56 3E 00", "2C 01 02 31", "06 2A 06 56", "6F 00 00 00"),
+                P(0x148E84, "6D 08 20 56 35 00", "2C 01 02 31", "06 56 07 00", "6F 00 00 00"),
+                P(0x148E93, "54 83 F2 2E 00 00", "2C 01 00 2D", "06 56 07 00", "6F 00 00 00"),
+                P(0x148EA9, "86 E7 06 56 10 00", "2C 01 01 6D", "56 09 00 38", "6E 00 00 00"),
+            },
+            // Group B: enables the company detail page / chart. Only applied together with the history hook.
+            PatchesGraph = new Patch[]
+            {
+                P(0x134228, "01 2D 04 0D 00 00", "2C 01 02 31", "06 2A 06 56", "6F 00 00 00"),
+                P(0x134232, "06 2A 06 56 06 00", "2C 01 00 2D", "06 20 56 03", "6F 00 00 00"),
+            },
+        },
+        new BuildProfile
+        {
+            Version = "1.0.3889.0",
+            Stocks = 57362,
+            GMaint = 65048,
+            GCommunityStats = 60243,
+            GCash = 62237,
+            Saved = 114963,
+            StkOff = 20573,
+            MissionFlagsOff = 9094 + 330,
+            FlagArr58Off = 9094 + 99 + 58,
+            AppInternet = new ProgSig { Hash = 0x6A172273, CodeLen = 0x2F61C0, Natives = 1303, Statics = 0x88B },
+            StockCtrl = new ProgSig { Hash = 0xC9833B07, CodeLen = 0x957E, Natives = 74, Statics = 0x33 },
+            AiNatHistory = 544, AiNatSignedOnline = 604, AiNatRos = 1065,
+            ScNatHistory = 47, ScNatSignedOnline = 71, ScNatRos = 65,
+            // Group A: opens the page and keeps the sync timer from re-enabling "maintenance".
+            PatchesMain = new Patch[]
+            {
+                P(0x2DAE3A, "EF 2E 01 56 3E 00", "2C 01 02 5C", "06 2A 06 56", "72 00 00 00"),
+                P(0x2F5BC7, "70 08 20 56 35 00", "2C 01 02 5C", "06 56 07 00", "72 00 00 00"),
+                P(0x2F5BD6, "54 18 FE 2E 00 00", "2C 01 04 29", "06 56 07 00", "72 00 00 00"),
+                P(0x2F5BEC, "1B F3 06 56 10 00", "2C 01 01 86", "56 09 00 38", "71 00 00 00"),
+            },
+            // Group B: enables the company detail page / chart. Only applied together with the history hook.
+            PatchesGraph = new Patch[]
+            {
+                P(0x2DD71F, "01 2D 04 0D 00 00", "2C 01 02 5C", "06 2A 06 56", "72 00 00 00"),
+                P(0x2DD729, "06 2A 06 56 06 00", "2C 01 04 29", "06 20 56 03", "72 00 00 00"),
+            },
+        },
     };
-    // Group B: enables the company detail page / chart. Only applied together with the history hook.
-    static readonly Patch[] PATCHES_GRAPH = new Patch[]
+
+    static string SupportedVersions()
     {
-        P(0x134228, "01 2D 04 0D 00 00", "2C 01 02 31", "06 2A 06 56", "6F 00 00 00"),
-        P(0x134232, "06 2A 06 56 06 00", "2C 01 00 2D", "06 20 56 03", "6F 00 00 00"),
-    };
+        string[] v = new string[PROFILES.Length];
+        for (int i = 0; i < PROFILES.Length; i++) v[i] = PROFILES[i].Version;
+        return string.Join(", ", v);
+    }
+
+    static BuildProfile FindProfile(string version)
+    {
+        foreach (BuildProfile p in PROFILES)
+            if (p.Version == version) return p;
+        return null;
+    }
 
     enum PState { Unknown, Original, Patched }
 
@@ -270,10 +347,10 @@ public class BawsaqOffline : Script
         return h != null && HeaderOk(h, 0, s);
     }
 
-    static long CodeAddr(long prog, int pc)
+    static long CodeAddr(long prog, ProgSig s, int pc)
     {
         byte[] h = Read(prog, 0x60);
-        if (h == null || !HeaderOk(h, 0, APPINTERNET)) return 0;
+        if (h == null || !HeaderOk(h, 0, s)) return 0;
         long blocks = BitConverter.ToInt64(h, 0x10);
         long page = ReadI64(blocks + 8L * (pc >> 14));
         if (page <= 0) return 0;
@@ -288,9 +365,9 @@ public class BawsaqOffline : Script
         return natives <= 0 ? 0 : natives + 8L * index;
     }
 
-    static PState Check(long prog, Patch p, out long addr)
+    static PState Check(long prog, ProgSig s, Patch p, out long addr)
     {
-        addr = CodeAddr(prog, p.Pc);
+        addr = CodeAddr(prog, s, p.Pc);
         if (addr == 0) return PState.Unknown;
         byte[] b = Read(addr - 6, 14);
         if (b == null || !Eq(b, 0, p.Prev) || !Eq(b, 10, p.Next)) return PState.Unknown;
@@ -299,13 +376,13 @@ public class BawsaqOffline : Script
         return PState.Unknown;
     }
 
-    static int ApplyGroup(long prog, Patch[] group)   // -1 = failed (nothing written), else bytes written
+    static int ApplyGroup(long prog, ProgSig s, Patch[] group)   // -1 = failed (nothing written), else bytes written
     {
         long[] addrs = new long[group.Length];
         PState[] st = new PState[group.Length];
         for (int i = 0; i < group.Length; i++)
         {
-            st[i] = Check(prog, group[i], out addrs[i]);
+            st[i] = Check(prog, s, group[i], out addrs[i]);
             if (st[i] == PState.Unknown) return -1;
         }
         int written = 0;
@@ -318,20 +395,22 @@ public class BawsaqOffline : Script
         return written;
     }
 
-    static void RevertGroup(long prog, Patch[] group)
+    static void RevertGroup(long prog, ProgSig s, Patch[] group)
     {
         foreach (Patch p in group)
         {
             long addr;
-            if (Check(prog, p, out addr) == PState.Patched) Write(addr, p.Orig);
+            if (Check(prog, s, p, out addr) == PState.Patched) Write(addr, p.Orig);
         }
     }
 
     static volatile bool cancelScan;
 
     // Scans private RW memory for the script program headers (background thread, read only).
-    static List<long>[] ScanForPrograms()
+    static List<long>[] ScanForPrograms(BuildProfile bp)
     {
+        ProgSig aiSig = bp.AppInternet, scSig = bp.StockCtrl;
+        byte aiB0 = (byte)(aiSig.Hash & 0xFF), scB0 = (byte)(scSig.Hash & 0xFF);
         List<long> ai = new List<long>(), sc = new List<long>();
         const int CHUNK = 8 << 20;
         byte[] buf = new byte[CHUNK + 0x60];
@@ -356,12 +435,12 @@ public class BawsaqOffline : Script
                     for (int i = 0x58; i <= limit; i += 8)
                     {
                         byte b0 = buf[i];
-                        if (b0 != 0x73 && b0 != 0x07) continue;
+                        if (b0 != aiB0 && b0 != scB0) continue;
                         uint hv = BitConverter.ToUInt32(buf, i);
                         int p = i - 0x58;
                         if (p + 0x60 > n) continue;
-                        if (hv == APPINTERNET.Hash && HeaderOk(buf, p, APPINTERNET)) ai.Add(rbase + off + p);
-                        else if (hv == STOCKCTRL.Hash && HeaderOk(buf, p, STOCKCTRL)) sc.Add(rbase + off + p);
+                        if (hv == aiSig.Hash && HeaderOk(buf, p, aiSig)) ai.Add(rbase + off + p);
+                        else if (hv == scSig.Hash && HeaderOk(buf, p, scSig)) sc.Add(rbase + off + p);
                     }
                 }
             }
@@ -387,6 +466,7 @@ public class BawsaqOffline : Script
     }
 
     readonly Random rnd = new Random();
+    BuildProfile profile;
     List<Stock> stocks;
     bool started, active;
     string disabledReason = "";
@@ -436,7 +516,7 @@ public class BawsaqOffline : Script
     // Floats are written as raw IEEE-754 bits (GlobalVariable.Write<float> converts to int in some SHVDN versions).
     static void WriteF(int i, float v) { G(i).Write<int>(BitConverter.ToInt32(BitConverter.GetBytes(v), 0)); }
     static float ReadF(int i) { return BitConverter.ToSingle(BitConverter.GetBytes(G(i).Read<int>()), 0); }
-    static int F(int i, int f) { return STOCKS + 1 + i * STOCK_SIZE + f; }
+    int F(int i, int f) { return profile.Stocks + 1 + i * STOCK_SIZE + f; }
     static int Arr(int header, int i) { return header + 1 + i; }
 
     string DataFile { get { return Path.Combine(BaseDirectory, "BawsaqOffline.market.txt"); } }
@@ -504,34 +584,34 @@ public class BawsaqOffline : Script
     // =====================================================================================
     // Startup checks
     // =====================================================================================
-    bool CheckLayout()
+    bool CheckLayout(BuildProfile bp)
     {
         StringBuilder sb = new StringBuilder();
         bool ok = true;
-        int size = GI(STOCKS);
+        int size = GI(bp.Stocks);
         int bawsaq = 0;
         if (size == N_STOCKS)
-            for (int i = 0; i < N_STOCKS; i++) if (GI(F(i, F_IS_BAWSAQ)) == 1) bawsaq++;
+            for (int i = 0; i < N_STOCKS; i++) if (GI(bp.Stocks + 1 + i * STOCK_SIZE + F_IS_BAWSAQ) == 1) bawsaq++;
         sb.Append("table=" + size + " bawsaq=" + bawsaq);
         ok &= size == N_STOCKS && bawsaq == N_BAWSAQ;
         if (ok)
         {
-            int hist = GI(F(0, F_HIST)); sb.Append(" ring=" + hist); ok &= hist == RING_LEN;
+            int hist = GI(bp.Stocks + 1 + F_HIST); sb.Append(" ring=" + hist); ok &= hist == RING_LEN;
             for (int i = 0; i < N_STOCKS && ok; i++)
-                if (GI(F(i, F_IS_BAWSAQ)) == 1 && !REFERENCE.ContainsKey(i)) { ok = false; sb.Append(" unknown stock " + i); }
+                if (GI(bp.Stocks + 1 + i * STOCK_SIZE + F_IS_BAWSAQ) == 1 && !REFERENCE.ContainsKey(i)) { ok = false; sb.Append(" unknown stock " + i); }
         }
         int[][] arrays = new int[][]
         {
-            new int[] { EV_STOCK, 8 }, new int[] { EV_TIME, 8 }, new int[] { EV_FLAGS, 8 },
-            new int[] { PF_SHARES0, 10 }, new int[] { PF_VALUE0, 10 }, new int[] { PF_SHARES1, 10 },
-            new int[] { PF_VALUE1, 10 }, new int[] { PF_SHARES2, 10 }, new int[] { PF_VALUE2, 10 }
+            new int[] { bp.EvStock, 8 }, new int[] { bp.EvTime, 8 }, new int[] { bp.EvFlags, 8 },
+            new int[] { bp.PfShares0, 10 }, new int[] { bp.PfValue0, 10 }, new int[] { bp.PfShares1, 10 },
+            new int[] { bp.PfValue1, 10 }, new int[] { bp.PfShares2, 10 }, new int[] { bp.PfValue2, 10 }
         };
         foreach (int[] a in arrays)
         {
             int v = GI(a[0]);
             if (v != a[1]) { ok = false; sb.Append(" arr@" + a[0] + "=" + v); }
         }
-        int missions = GI(MISSION_FLAGS), f58 = GI(FLAG_ARR_58), cs = GI(G_COMMUNITY_STATS), cash = GI(G_CASH);
+        int missions = GI(bp.MissionFlags), f58 = GI(bp.FlagArr58), cs = GI(bp.GCommunityStats), cash = GI(bp.GCash);
         sb.Append(" missions=" + missions + " f58=" + f58 + " stats=" + cs + " cash=" + cash);
         ok &= missions > 93 && missions < 1000 && f58 > 131 && f58 < 100000 && cs == N_BAWSAQ && cash >= 3 && cash <= 8;
         layoutMsg = sb.ToString();
@@ -547,7 +627,7 @@ public class BawsaqOffline : Script
             Stock s = new Stock();
             s.Idx = i;
             s.StatIdx = GI(F(i, F_STAT));
-            s.StatHash = (s.StatIdx >= 0 && s.StatIdx < N_BAWSAQ) ? unchecked((uint)GI(G_COMMUNITY_STATS + 1 + s.StatIdx * 7)) : 0;
+            s.StatHash = (s.StatIdx >= 0 && s.StatIdx < N_BAWSAQ) ? unchecked((uint)GI(profile.GCommunityStats + 1 + s.StatIdx * 7)) : 0;
             string lab;
             s.Label = LABELS.TryGetValue(i, out lab) ? lab : "BSS_BSTR_" + (2 * i);
             s.Name = Game.GetLocalizedString(s.Label);
@@ -665,10 +745,10 @@ public class BawsaqOffline : Script
     // =====================================================================================
     // Port of the original logic (stock_controller func_5 / func_6 / func_7 / func_8 / func_9 / func_10)
     // =====================================================================================
-    static bool MissionFlag(int n) { return GI(MISSION_FLAGS + 1 + n * 6) != 0; }          // func_10
+    bool MissionFlag(int n) { return GI(profile.MissionFlags + 1 + n * 6) != 0; }          // func_10
     static bool Bit(int v, int b) { return ((v >> b) & 1) != 0; }
 
-    static float EventCurve(int timeLeft, int flags)                                       // func_9
+    float EventCurve(int timeLeft, int flags)                                              // func_9
     {
         float f0 = 0f;
         if (timeLeft < 1) return 1f;
@@ -725,25 +805,25 @@ public class BawsaqOffline : Script
         return 1f + f0;
     }
 
-    static int PortfolioShares(int ch, int stockIdx)                                      // func_8
+    int PortfolioShares(int ch, int stockIdx)                                              // func_8
     {
         if (stockIdx < 0 || stockIdx > 9) return 0;
         switch (ch)
         {
-            case 0: return GI(Arr(PF_SHARES0, stockIdx));
-            case 1: return GI(Arr(PF_SHARES1, stockIdx));
-            case 2: return GI(Arr(PF_SHARES2, stockIdx));
+            case 0: return GI(Arr(profile.PfShares0, stockIdx));
+            case 1: return GI(Arr(profile.PfShares1, stockIdx));
+            case 2: return GI(Arr(profile.PfShares2, stockIdx));
         }
         return 0;
     }
 
-    static float Modifier(int idx)                                                         // func_7
+    float Modifier(int idx)                                                                // func_7
     {
         float f0 = 1f;
         switch (idx)
         {
             case 61:
-                if (GI(Arr(FLAG_ARR_58, 131)) != 0) f0 = 0.5f;
+                if (GI(Arr(profile.FlagArr58, 131)) != 0) f0 = 0.5f;
                 break;
             case 73:
                 if (MissionFlag(25)) f0 = f0 * 3f;
@@ -779,22 +859,22 @@ public class BawsaqOffline : Script
                 if (MissionFlag(61)) { if (!MissionFlag(49)) f0 = f0 * 0.5f; }
                 break;
         }
-        if (GI(EV_COUNT) < 1) return f0;
+        if (GI(profile.EvCount) < 1) return f0;
         int ev = -1;
-        for (int i = 0; i < 8; i++) if (GI(Arr(EV_STOCK, i)) == idx) ev = i;
-        if (ev > -1) f0 = EventCurve(GI(Arr(EV_TIME, ev)), GI(Arr(EV_FLAGS, ev)));
+        for (int i = 0; i < 8; i++) if (GI(Arr(profile.EvStock, i)) == idx) ev = i;
+        if (ev > -1) f0 = EventCurve(GI(Arr(profile.EvTime, ev)), GI(Arr(profile.EvFlags, ev)));
         if (f0 > 1f)
         {
             float gain = f0 - 1f;
             int a = PortfolioShares(0, idx), b = PortfolioShares(1, idx), c = PortfolioShares(2, idx);
             if (unchecked(a + b + c) > 0)
             {
-                int total = unchecked(GI(Arr(G_CASH, 0)) + GI(Arr(G_CASH, 1)) + GI(Arr(G_CASH, 2)));
+                int total = unchecked(GI(Arr(profile.GCash, 0)) + GI(Arr(profile.GCash, 1)) + GI(Arr(profile.GCash, 2)));
                 for (int i = 0; i < 10; i++)
                 {
-                    if (GI(Arr(PF_SHARES0, i)) > 0) total = unchecked(total + (int)Math.Floor(ReadF(Arr(PF_VALUE0, i))));
-                    if (GI(Arr(PF_SHARES1, i)) > 0) total = unchecked(total + (int)Math.Floor(ReadF(Arr(PF_VALUE1, i))));
-                    if (GI(Arr(PF_SHARES2, i)) > 0) total = unchecked(total + (int)Math.Floor(ReadF(Arr(PF_VALUE2, i))));
+                    if (GI(Arr(profile.PfShares0, i)) > 0) total = unchecked(total + (int)Math.Floor(ReadF(Arr(profile.PfValue0, i))));
+                    if (GI(Arr(profile.PfShares1, i)) > 0) total = unchecked(total + (int)Math.Floor(ReadF(Arr(profile.PfValue1, i))));
+                    if (GI(Arr(profile.PfShares2, i)) > 0) total = unchecked(total + (int)Math.Floor(ReadF(Arr(profile.PfValue2, i))));
                 }
                 const int LOW = 700000000, HIGH = 1000000000;
                 if (total > HIGH) gain = 0f;
@@ -806,7 +886,7 @@ public class BawsaqOffline : Script
         return f0;
     }
 
-    static float DisplayPrice(Stock s)                                                     // func_6
+    float DisplayPrice(Stock s)                                                            // func_6
     {
         float v = s.Base * Modifier(s.Idx);
         // +0.001 cent guards against float error on prices stored with 2 decimals (327.30 -> 327.29)
@@ -964,10 +1044,10 @@ public class BawsaqOffline : Script
     // (proof that indexes and layout are right), then redirects STAT_COMMUNITY_GET_HISTORY.
     bool HookHistory(long ai)
     {
-        if (scProg == 0 || !ProgOk(scProg, STOCKCTRL)) { hookInfo = "waiting for stock_controller"; return false; }
-        long aiHist = NativeSlot(ai, APPINTERNET, AI_NAT_HISTORY), scHist = NativeSlot(scProg, STOCKCTRL, SC_NAT_HISTORY);
-        long aiSO = NativeSlot(ai, APPINTERNET, AI_NAT_SIGNED_ONLINE), scSO = NativeSlot(scProg, STOCKCTRL, SC_NAT_SIGNED_ONLINE);
-        long aiRos = NativeSlot(ai, APPINTERNET, AI_NAT_ROS), scRos = NativeSlot(scProg, STOCKCTRL, SC_NAT_ROS);
+        if (scProg == 0 || !ProgOk(scProg, profile.StockCtrl)) { hookInfo = "waiting for stock_controller"; return false; }
+        long aiHist = NativeSlot(ai, profile.AppInternet, profile.AiNatHistory), scHist = NativeSlot(scProg, profile.StockCtrl, profile.ScNatHistory);
+        long aiSO = NativeSlot(ai, profile.AppInternet, profile.AiNatSignedOnline), scSO = NativeSlot(scProg, profile.StockCtrl, profile.ScNatSignedOnline);
+        long aiRos = NativeSlot(ai, profile.AppInternet, profile.AiNatRos), scRos = NativeSlot(scProg, profile.StockCtrl, profile.ScNatRos);
         if (aiHist == 0 || scHist == 0 || aiSO == 0 || scSO == 0 || aiRos == 0 || scRos == 0) { hookInfo = "native table unreadable"; return false; }
         long hAiSO = ReadI64(aiSO), hScSO = ReadI64(scSO), hAiRos = ReadI64(aiRos), hScRos = ReadI64(scRos);
         long hAi = ReadI64(aiHist), hSc = ReadI64(scHist);
@@ -1001,22 +1081,22 @@ public class BawsaqOffline : Script
     // =====================================================================================
     bool AppInternetRunning()
     {
-        return Function.Call<int>((Hash)NATIVE_SCRIPT_REFS, unchecked((int)APPINTERNET.Hash)) > 0;
+        return Function.Call<int>((Hash)NATIVE_SCRIPT_REFS, unchecked((int)profile.AppInternet.Hash)) > 0;
     }
 
     bool PrepareProgram(long prog, out int written)
     {
         written = 0;
-        int a = ApplyGroup(prog, PATCHES_MAIN);
+        int a = ApplyGroup(prog, profile.AppInternet, profile.PatchesMain);
         if (a < 0) return false;
         written += a;
         // Chart: install the history hook first; only then enable the page (it would divide by zero otherwise).
         if (HookHistory(prog))
         {
-            int b = ApplyGroup(prog, PATCHES_GRAPH);
+            int b = ApplyGroup(prog, profile.AppInternet, profile.PatchesGraph);
             if (b > 0) written += b;
         }
-        else RevertGroup(prog, PATCHES_GRAPH);
+        else RevertGroup(prog, profile.AppInternet, profile.PatchesGraph);
         return true;
     }
 
@@ -1030,7 +1110,7 @@ public class BawsaqOffline : Script
             scanTask = null;
             if (res != null)
             {
-                foreach (long sc in res[1]) if (ProgOk(sc, STOCKCTRL)) scProg = sc;
+                foreach (long sc in res[1]) if (ProgOk(sc, profile.StockCtrl)) scProg = sc;
                 int ok = 0;
                 foreach (long prog in res[0])
                 {
@@ -1065,7 +1145,7 @@ public class BawsaqOffline : Script
         for (int i = aiProgs.Count - 1; i >= 0; i--)
         {
             int w;
-            if (ProgOk(aiProgs[i], APPINTERNET) && PrepareProgram(aiProgs[i], out w)) { good = true; patchWrites += w; }
+            if (ProgOk(aiProgs[i], profile.AppInternet) && PrepareProgram(aiProgs[i], out w)) { good = true; patchWrites += w; }
             else aiProgs.RemoveAt(i);
         }
 
@@ -1075,7 +1155,8 @@ public class BawsaqOffline : Script
             scans++;
             nextScanAllowed = now + 30000;
             scanStartedAt = Environment.TickCount;
-            scanTask = Task.Factory.StartNew<List<long>[]>(ScanForPrograms);
+            BuildProfile bp = profile;
+            scanTask = Task.Factory.StartNew<List<long>[]>(() => ScanForPrograms(bp));
         }
 
         if (!good && scanTask == null && now >= nextScanAllowed)
@@ -1084,7 +1165,8 @@ public class BawsaqOffline : Script
             nextScanAllowed = now + 3000;
             scanStartedAt = Environment.TickCount;
             lastPatchInfo = "searching for appinternet in memory";
-            scanTask = Task.Factory.StartNew<List<long>[]>(ScanForPrograms);
+            BuildProfile bp = profile;
+            scanTask = Task.Factory.StartNew<List<long>[]>(() => ScanForPrograms(bp));
         }
     }
 
@@ -1117,16 +1199,26 @@ public class BawsaqOffline : Script
             started = true;
             Log("Fix BAWSAQ Offline " + MOD_VERSION + " - game " + (gameVersion.Length > 0 ? gameVersion : "unknown"));
             if (!cfgEnabled) { Disable("disabled in BawsaqOffline.ini"); return; }
-            if (gameVersion.Length > 0 && gameVersion != GAME_VERSION) { Disable("unsupported game version " + gameVersion + " (requires " + GAME_VERSION + ")"); return; }
-            if (!CheckLayout()) { Disable("unexpected game data layout (" + layoutMsg + ")"); return; }
+            if (gameVersion.Length > 0)
+            {
+                profile = FindProfile(gameVersion);
+                if (profile == null) { Disable("unsupported game version " + gameVersion + " (supported: " + SupportedVersions() + ")"); return; }
+                if (!CheckLayout(profile)) { Disable("unexpected game data layout (" + layoutMsg + ")"); return; }
+            }
+            else
+            {
+                foreach (BuildProfile bp in PROFILES)
+                    if (CheckLayout(bp)) { profile = bp; break; }
+                if (profile == null) { Disable("unexpected game data layout (" + layoutMsg + ")"); return; }
+            }
             InitStocks();
             active = true;
-            Log("running: " + stocks.Count + " BAWSAQ stocks");
+            Log("running (" + profile.Version + "): " + stocks.Count + " BAWSAQ stocks");
         }
         if (!active) return;
         if (Function.Call<bool>((Hash)NATIVE_GAME_IN_PROGRESS)) return;   // never touch anything in GTA Online
 
-        G(G_MAINT).Write<int>(0);
+        G(profile.GMaint).Write<int>(0);
 
         if (now >= nextWrite)
         {
@@ -1157,11 +1249,11 @@ public class BawsaqOffline : Script
     string Diag(int n)
     {
         StringBuilder sb = new StringBuilder();
-        sb.Append("maint=" + GI(G_MAINT) + " events=" + GI(EV_COUNT) + " chart=" + hookInfo + " clock=" + lastClockMin);
+        sb.Append("maint=" + GI(profile.GMaint) + " events=" + GI(profile.EvCount) + " chart=" + hookInfo + " clock=" + lastClockMin);
         for (int i = 0; i < 8; i++)
         {
-            int t = GI(Arr(EV_TIME, i));
-            if (t > 0) sb.Append(" [event stock " + GI(Arr(EV_STOCK, i)) + " t=" + t + " flags=0x" + GI(Arr(EV_FLAGS, i)).ToString("X") + "]");
+            int t = GI(Arr(profile.EvTime, i));
+            if (t > 0) sb.Append(" [event stock " + GI(Arr(profile.EvStock, i)) + " t=" + t + " flags=0x" + GI(Arr(profile.EvFlags, i)).ToString("X") + "]");
         }
         for (int j = 0; j < Math.Min(n, stocks.Count); j++)
         {
@@ -1194,7 +1286,7 @@ public class BawsaqOffline : Script
         Notification.Show("Fix BAWSAQ Offline " + MOD_VERSION +
             "~n~Browser: " + (AppInternetRunning() ? "open" : "closed") + " - " + lastPatchInfo +
             "~n~Chart: " + hookInfo +
-            "~n~Active stock events: " + GI(EV_COUNT) +
+            "~n~Active stock events: " + GI(profile.EvCount) +
             string.Format(CultureInfo.InvariantCulture, "~n~{0} ${1:0.00} ({2:+0.00;-0.00}%)", s0.Name, DisplayPrice(s0), ReadF(F(s0.Idx, F_CHANGE_PCT))));
     }
 }
